@@ -148,6 +148,7 @@ const WRAPPER_SECTIONS = [
   "available_skills",
   "code_selection",
   "system_notification",
+  "rules",
 ];
 
 export function deriveTitle(
