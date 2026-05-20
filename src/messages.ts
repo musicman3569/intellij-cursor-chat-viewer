@@ -67,7 +67,16 @@ export function loadChat(store: RawChatStore): Chat {
       continue;
     }
     const normalized = normalizeMessage(raw);
-    if (normalized) messages.push(normalized);
+    if (!normalized) continue;
+    // Skip IDE-generated system prompts; they're noise for browsing/export.
+    if (normalized.role === "system") continue;
+    // Skip the IDE bootstrap user message: a "user" turn whose entire content
+    // is wrapper sections like <user_info>, <git_status>, <agent_transcripts>
+    // injected by the IDE rather than an actual user query.
+    if (normalized.role === "user" && !hasMeaningfulUserContent(normalized)) {
+      continue;
+    }
+    messages.push(normalized);
   }
 
   const title = deriveTitle(messages, store.meta);
@@ -171,6 +180,16 @@ export function deriveTitle(
     }
   }
   return meta.agentId;
+}
+
+function hasMeaningfulUserContent(msg: NormalizedMessage): boolean {
+  const text = msg.parts
+    .filter((p): p is TextPart => p.type === "text")
+    .map((p) => p.text)
+    .join("\n");
+  if (!text.trim()) return false;
+  const cleaned = collapseWhitespace(stripAllTags(stripWrapperBlocks(text)));
+  return cleaned.length > 0;
 }
 
 function stripWrapperBlocks(s: string): string {
