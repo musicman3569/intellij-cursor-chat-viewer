@@ -98,7 +98,8 @@ function normalizeMessage(raw: RawJsonMessage): NormalizedMessage | null {
 
 function normalizeContent(content: unknown): ContentPart[] {
   if (typeof content === "string") {
-    return [{ type: "text", text: content }];
+    const cleaned = stripBodyNoise(content);
+    return cleaned.trim() ? [{ type: "text", text: cleaned }] : [];
   }
   if (!Array.isArray(content)) return [];
 
@@ -109,9 +110,11 @@ function normalizeContent(content: unknown): ContentPart[] {
     const type = part["type"];
 
     if (type === "text" && typeof part["text"] === "string") {
-      parts.push({ type: "text", text: part["text"] });
+      const cleaned = stripBodyNoise(part["text"]);
+      if (cleaned.trim()) parts.push({ type: "text", text: cleaned });
     } else if (type === "reasoning" && typeof part["text"] === "string") {
-      parts.push({ type: "reasoning", text: part["text"] });
+      const cleaned = stripBodyNoise(part["text"]);
+      if (cleaned.trim()) parts.push({ type: "reasoning", text: cleaned });
     } else if (type === "tool-call") {
       parts.push({
         type: "tool-call",
@@ -132,6 +135,20 @@ function normalizeContent(content: unknown): ContentPart[] {
     }
   }
   return parts;
+}
+
+// Wrapper sections that are pure IDE-injected context. We remove these from
+// message bodies so the rendered/exported chat shows only the user's actual
+// content.
+const BODY_NOISE_SECTIONS = ["system_reminder"];
+
+function stripBodyNoise(text: string): string {
+  let out = text;
+  for (const name of BODY_NOISE_SECTIONS) {
+    const re = new RegExp(`<${name}>[\\s\\S]*?<\\/${name}>\\s*`, "gi");
+    out = out.replace(re, "");
+  }
+  return out;
 }
 
 const USER_QUERY_RE = /<user_query>\s*([\s\S]*?)\s*<\/user_query>/i;
