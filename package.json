@@ -1,0 +1,34 @@
+{
+  "name": "cursor-chat-browser",
+  "version": "0.1.0",
+  "description": "Browse and export Cursor IDE chat databases stored under ~/.cursor/chats as Markdown.",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "cursor-chats": "dist/server.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "tsx src/server.ts",
+    "dev": "tsx watch src/server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "better-sqlite3": "^11.3.0",
+    "fastify": "^5.0.0",
+    "highlight.js": "^11.10.0",
+    "marked": "^14.1.3",
+    "open": "^10.1.0"
+  },
+  "devDependencies": {
+    "@types/archiver": "^6.0.2",
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^22.7.4",
+    "tsx": "^4.19.1",
+    "typescript": "^5.6.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
