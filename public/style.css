@@ -112,7 +112,17 @@ body.tools-hidden .part.tool-call,
 body.tools-hidden .part.tool-result {
   display: none;
 }
-body.tools-hidden .msg.msg-tools-only {
+body.reasoning-hidden .part.reasoning {
+  display: none;
+}
+
+body.tools-hidden:not(.reasoning-hidden) .msg:not(.msg-has-text):not(.msg-has-reasoning) {
+  display: none;
+}
+body.reasoning-hidden:not(.tools-hidden) .msg:not(.msg-has-text):not(.msg-has-tool) {
+  display: none;
+}
+body.tools-hidden.reasoning-hidden .msg:not(.msg-has-text) {
   display: none;
 }
 

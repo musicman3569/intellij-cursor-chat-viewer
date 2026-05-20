@@ -2,33 +2,40 @@ import archiver from "archiver";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { renderChatMarkdown } from "./markdown.js";
 import { Registry } from "./registry.js";
-import { renderChatPage, renderIndexPage } from "./views.js";
+import { renderChatPage, renderIndexPage, type ViewOptions } from "./views.js";
 
 interface ChatParams {
   workspace: string;
   agentId: string;
 }
 
-interface ToolsQuery {
+interface ToggleQuery {
   tools?: string;
+  reasoning?: string;
 }
 
-function readIncludeTools(req: FastifyRequest): boolean {
-  const q = req.query as ToolsQuery | undefined;
-  const v = q?.tools;
-  if (v === undefined) return false;
-  const s = String(v).toLowerCase();
+function readFlag(value: string | undefined): boolean {
+  if (value === undefined) return false;
+  const s = String(value).toLowerCase();
   return s === "1" || s === "true" || s === "yes" || s === "on";
+}
+
+function readViewOptions(req: FastifyRequest): ViewOptions {
+  const q = req.query as ToggleQuery | undefined;
+  return {
+    includeTools: readFlag(q?.tools),
+    includeReasoning: readFlag(q?.reasoning),
+  };
 }
 
 export function registerRoutes(app: FastifyInstance, registry: Registry): void {
   app.get("/", (req, reply) => {
-    const includeTools = readIncludeTools(req);
+    const view = readViewOptions(req);
     const summaries = registry.getSummaries();
     const html = renderIndexPage({
       root: registry.rootPath,
       summaries,
-      includeTools,
+      view,
     });
     reply.header("content-type", "text/html; charset=utf-8");
     reply.send(html);
@@ -38,13 +45,13 @@ export function registerRoutes(app: FastifyInstance, registry: Registry): void {
     "/chat/:workspace/:agentId",
     (req, reply) => {
       const { workspace, agentId } = req.params;
-      const includeTools = readIncludeTools(req);
+      const view = readViewOptions(req);
       try {
         const chat = registry.getChat(workspace, agentId);
         const html = renderChatPage({
           chat,
           workspaceHash: workspace,
-          includeTools,
+          view,
         });
         reply.header("content-type", "text/html; charset=utf-8");
         reply.send(html);
@@ -75,10 +82,10 @@ export function registerRoutes(app: FastifyInstance, registry: Registry): void {
     "/api/chats/:workspace/:agentId/export.md",
     (req, reply) => {
       const { workspace, agentId } = req.params;
-      const includeTools = readIncludeTools(req);
+      const view = readViewOptions(req);
       try {
         const chat = registry.getChat(workspace, agentId);
-        const md = renderChatMarkdown(chat, { includeTools });
+        const md = renderChatMarkdown(chat, view);
         const filename = buildFilename(workspace, chat.title, chat.meta.agentId, chat.meta.createdAt);
         reply.header("content-type", "text/markdown; charset=utf-8");
         reply.header(
@@ -93,7 +100,7 @@ export function registerRoutes(app: FastifyInstance, registry: Registry): void {
   );
 
   app.get("/api/export-all.zip", (req, reply) => {
-    const includeTools = readIncludeTools(req);
+    const view = readViewOptions(req);
     const archive = archiver("zip", { zlib: { level: 9 } });
     reply.header("content-type", "application/zip");
     reply.header(
@@ -112,7 +119,7 @@ export function registerRoutes(app: FastifyInstance, registry: Registry): void {
     for (const s of registry.getSummaries()) {
       try {
         const chat = registry.getChat(s.workspaceHash, s.agentId);
-        const md = renderChatMarkdown(chat, { includeTools });
+        const md = renderChatMarkdown(chat, view);
         const filename = buildFilename(
           s.workspaceHash,
           chat.title,

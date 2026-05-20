@@ -9,6 +9,7 @@ const ROLE_HEADINGS: Record<Role, string> = {
 
 export interface MarkdownOptions {
   includeTools?: boolean;
+  includeReasoning?: boolean;
 }
 
 export function renderChatMarkdown(
@@ -16,6 +17,7 @@ export function renderChatMarkdown(
   opts: MarkdownOptions = {},
 ): string {
   const includeTools = opts.includeTools ?? false;
+  const includeReasoning = opts.includeReasoning ?? false;
   const { meta, title, messages } = chat;
   const created = formatDate(meta.createdAt);
   const lines: string[] = [];
@@ -33,11 +35,13 @@ export function renderChatMarkdown(
   lines.push("");
 
   for (const msg of messages) {
-    const parts = includeTools
-      ? msg.parts
-      : msg.parts.filter(
-          (p) => p.type !== "tool-call" && p.type !== "tool-result",
-        );
+    const parts = msg.parts.filter((p) => {
+      if (!includeTools && (p.type === "tool-call" || p.type === "tool-result")) {
+        return false;
+      }
+      if (!includeReasoning && p.type === "reasoning") return false;
+      return true;
+    });
     if (parts.length === 0) continue;
     lines.push(`## ${ROLE_HEADINGS[msg.role]}`);
     lines.push("");

@@ -40,21 +40,36 @@ export function renderMarkdownToHtml(md: string): string {
   return marked.parse(md, { async: false }) as string;
 }
 
+export interface ViewOptions {
+  includeTools: boolean;
+  includeReasoning: boolean;
+}
+
+export function makeQuerySuffix(view: ViewOptions): string {
+  const params = new URLSearchParams();
+  if (view.includeTools) params.set("tools", "1");
+  if (view.includeReasoning) params.set("reasoning", "1");
+  const s = params.toString();
+  return s ? `?${s}` : "";
+}
+
 function layout(opts: {
   title: string;
   body: string;
   activeNav?: string;
-  includeTools: boolean;
+  view: ViewOptions;
 }): string {
   const nav = ["index"].map((id) => {
     const active = id === opts.activeNav ? ' class="active"' : "";
     return `<a href="/"${active}>Chats</a>`;
   });
-  const bodyClass = opts.includeTools ? "" : "tools-hidden";
-  const exportAllHref = opts.includeTools
-    ? "/api/export-all.zip?tools=1"
-    : "/api/export-all.zip";
-  const checked = opts.includeTools ? " checked" : "";
+  const bodyClasses: string[] = [];
+  if (!opts.view.includeTools) bodyClasses.push("tools-hidden");
+  if (!opts.view.includeReasoning) bodyClasses.push("reasoning-hidden");
+  const suffix = makeQuerySuffix(opts.view);
+  const exportAllHref = `/api/export-all.zip${suffix}`;
+  const toolsChecked = opts.view.includeTools ? " checked" : "";
+  const reasoningChecked = opts.view.includeReasoning ? " checked" : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -64,14 +79,18 @@ function layout(opts: {
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/hljs.css">
 </head>
-<body class="${bodyClass}">
+<body class="${bodyClasses.join(" ")}">
 <header class="topbar">
   <div class="brand"><a href="/">Cursor Chats</a></div>
   <nav>${nav.join("")}</nav>
   <div class="actions">
     <label class="toggle" title="Show and include tool calls and tool results in views and exports">
-      <input type="checkbox" id="include-tools"${checked}>
+      <input type="checkbox" id="include-tools"${toolsChecked}>
       <span>Include tool calls/results</span>
+    </label>
+    <label class="toggle" title="Show and include reasoning sections in views and exports">
+      <input type="checkbox" id="include-reasoning"${reasoningChecked}>
+      <span>Include reasoning</span>
     </label>
     <a href="${escapeHtml(exportAllHref)}" class="btn" data-export-link>Export all (.zip)</a>
   </div>
@@ -85,7 +104,7 @@ function layout(opts: {
 export function renderIndexPage(opts: {
   root: string;
   summaries: ChatSummary[];
-  includeTools: boolean;
+  view: ViewOptions;
 }): string {
   const groups = new Map<string, ChatSummary[]>();
   for (const s of opts.summaries) {
@@ -95,7 +114,7 @@ export function renderIndexPage(opts: {
   }
   const totalChats = opts.summaries.length;
   const totalWorkspaces = groups.size;
-  const toolsSuffix = opts.includeTools ? "?tools=1" : "";
+  const suffix = makeQuerySuffix(opts.view);
 
   const groupHtml = [...groups.entries()]
     .map(([workspaceHash, chats]) => {
@@ -104,8 +123,8 @@ export function renderIndexPage(opts: {
           const created = c.createdAt
             ? new Date(c.createdAt).toISOString().replace("T", " ").slice(0, 16)
             : "";
-          const url = `/chat/${encodeURIComponent(c.workspaceHash)}/${encodeURIComponent(c.agentId)}${toolsSuffix}`;
-          const exportUrl = `/api/chats/${encodeURIComponent(c.workspaceHash)}/${encodeURIComponent(c.agentId)}/export.md${toolsSuffix}`;
+          const url = `/chat/${encodeURIComponent(c.workspaceHash)}/${encodeURIComponent(c.agentId)}${suffix}`;
+          const exportUrl = `/api/chats/${encodeURIComponent(c.workspaceHash)}/${encodeURIComponent(c.agentId)}/export.md${suffix}`;
           const haystack = `${c.title} ${c.name} ${c.mode} ${c.agentId}`.toLowerCase();
           return `<tr class="chat-row" data-search="${escapeHtml(haystack)}">
   <td class="title"><a href="${escapeHtml(url)}" data-chat-link>${escapeHtml(c.title)}</a></td>
@@ -144,30 +163,41 @@ ${groupHtml}
     title: "Cursor Chats",
     body,
     activeNav: "index",
-    includeTools: opts.includeTools,
+    view: opts.view,
   });
 }
 
 export function renderChatPage(opts: {
   chat: Chat;
   workspaceHash: string;
-  includeTools: boolean;
+  view: ViewOptions;
 }): string {
-  const { chat, workspaceHash, includeTools } = opts;
+  const { chat, workspaceHash, view } = opts;
   const created = chat.meta.createdAt
     ? new Date(chat.meta.createdAt).toISOString()
     : "(unknown)";
-  const toolsSuffix = includeTools ? "?tools=1" : "";
-  const exportUrl = `/api/chats/${encodeURIComponent(workspaceHash)}/${encodeURIComponent(chat.meta.agentId)}/export.md${toolsSuffix}`;
+  const suffix = makeQuerySuffix(view);
+  const exportUrl = `/api/chats/${encodeURIComponent(workspaceHash)}/${encodeURIComponent(chat.meta.agentId)}/export.md${suffix}`;
 
   const messagesHtml = chat.messages
     .map((msg) => {
       const partsHtml = msg.parts.map((p) => renderPartHtml(p)).join("\n");
-      const isToolsOnly = msg.parts.every(
-        (p) => p.type === "tool-call" || p.type === "tool-result",
-      );
-      const toolsOnlyClass = isToolsOnly ? " msg-tools-only" : "";
-      return `<article class="msg msg-${msg.role}${toolsOnlyClass}">
+      const presenceClasses: string[] = [];
+      if (msg.parts.some((p) => p.type === "text")) {
+        presenceClasses.push("msg-has-text");
+      }
+      if (msg.parts.some((p) => p.type === "reasoning")) {
+        presenceClasses.push("msg-has-reasoning");
+      }
+      if (
+        msg.parts.some(
+          (p) => p.type === "tool-call" || p.type === "tool-result",
+        )
+      ) {
+        presenceClasses.push("msg-has-tool");
+      }
+      const classes = ["msg", `msg-${msg.role}`, ...presenceClasses].join(" ");
+      return `<article class="${classes}">
   <header><span class="role">${ROLE_LABELS[msg.role]}</span></header>
   <div class="body">${partsHtml}</div>
 </article>`;
@@ -186,7 +216,7 @@ export function renderChatPage(opts: {
   </dl>
   <div class="actions">
     <a class="btn" href="${escapeHtml(exportUrl)}" data-export-link>Export to Markdown</a>
-    <a class="btn" href="/${toolsSuffix}" data-chat-link>Back to list</a>
+    <a class="btn" href="/${suffix}" data-chat-link>Back to list</a>
   </div>
 </section>
 <section class="messages">
@@ -197,7 +227,7 @@ ${messagesHtml}
   return layout({
     title: chat.title,
     body,
-    includeTools,
+    view,
   });
 }
 
