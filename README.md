@@ -1,4 +1,4 @@
-# cursor-chat-browser
+# IntelliJ Cursor Chat Viewer/Exporter
 
 A small local web app that discovers Cursor IDE chat databases on disk,
 lets you browse them in your browser, and exports them as Markdown.
