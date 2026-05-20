@@ -40,11 +40,21 @@ export function renderMarkdownToHtml(md: string): string {
   return marked.parse(md, { async: false }) as string;
 }
 
-function layout(opts: { title: string; body: string; activeNav?: string }): string {
+function layout(opts: {
+  title: string;
+  body: string;
+  activeNav?: string;
+  includeTools: boolean;
+}): string {
   const nav = ["index"].map((id) => {
     const active = id === opts.activeNav ? ' class="active"' : "";
     return `<a href="/"${active}>Chats</a>`;
   });
+  const bodyClass = opts.includeTools ? "" : "tools-hidden";
+  const exportAllHref = opts.includeTools
+    ? "/api/export-all.zip?tools=1"
+    : "/api/export-all.zip";
+  const checked = opts.includeTools ? " checked" : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -54,15 +64,20 @@ function layout(opts: { title: string; body: string; activeNav?: string }): stri
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/hljs.css">
 </head>
-<body>
+<body class="${bodyClass}">
 <header class="topbar">
   <div class="brand"><a href="/">Cursor Chats</a></div>
   <nav>${nav.join("")}</nav>
   <div class="actions">
-    <a href="/api/export-all.zip" class="btn">Export all (.zip)</a>
+    <label class="toggle" title="Show and include tool calls and tool results in views and exports">
+      <input type="checkbox" id="include-tools"${checked}>
+      <span>Include tool calls/results</span>
+    </label>
+    <a href="${escapeHtml(exportAllHref)}" class="btn" data-export-link>Export all (.zip)</a>
   </div>
 </header>
 <main>${opts.body}</main>
+<script src="/static/app.js" defer></script>
 </body>
 </html>`;
 }
@@ -70,6 +85,7 @@ function layout(opts: { title: string; body: string; activeNav?: string }): stri
 export function renderIndexPage(opts: {
   root: string;
   summaries: ChatSummary[];
+  includeTools: boolean;
 }): string {
   const groups = new Map<string, ChatSummary[]>();
   for (const s of opts.summaries) {
@@ -79,6 +95,7 @@ export function renderIndexPage(opts: {
   }
   const totalChats = opts.summaries.length;
   const totalWorkspaces = groups.size;
+  const toolsSuffix = opts.includeTools ? "?tools=1" : "";
 
   const groupHtml = [...groups.entries()]
     .map(([workspaceHash, chats]) => {
@@ -87,16 +104,16 @@ export function renderIndexPage(opts: {
           const created = c.createdAt
             ? new Date(c.createdAt).toISOString().replace("T", " ").slice(0, 16)
             : "";
-          const url = `/chat/${encodeURIComponent(c.workspaceHash)}/${encodeURIComponent(c.agentId)}`;
-          const exportUrl = `/api/chats/${encodeURIComponent(c.workspaceHash)}/${encodeURIComponent(c.agentId)}/export.md`;
+          const url = `/chat/${encodeURIComponent(c.workspaceHash)}/${encodeURIComponent(c.agentId)}${toolsSuffix}`;
+          const exportUrl = `/api/chats/${encodeURIComponent(c.workspaceHash)}/${encodeURIComponent(c.agentId)}/export.md${toolsSuffix}`;
           const haystack = `${c.title} ${c.name} ${c.mode} ${c.agentId}`.toLowerCase();
           return `<tr class="chat-row" data-search="${escapeHtml(haystack)}">
-  <td class="title"><a href="${escapeHtml(url)}">${escapeHtml(c.title)}</a></td>
+  <td class="title"><a href="${escapeHtml(url)}" data-chat-link>${escapeHtml(c.title)}</a></td>
   <td class="mode">${escapeHtml(c.mode)}</td>
   <td class="count">${c.messageCount}</td>
   <td class="created">${escapeHtml(created)}</td>
   <td class="id"><code>${escapeHtml(c.agentId.slice(0, 8))}</code></td>
-  <td class="export"><a class="btn small" href="${escapeHtml(exportUrl)}">.md</a></td>
+  <td class="export"><a class="btn small" href="${escapeHtml(exportUrl)}" data-export-link>.md</a></td>
 </tr>`;
         })
         .join("\n");
@@ -121,26 +138,36 @@ export function renderIndexPage(opts: {
   <span id="search-count"></span>
 </section>
 ${groupHtml}
-<script src="/static/app.js" defer></script>
 `;
 
-  return layout({ title: "Cursor Chats", body, activeNav: "index" });
+  return layout({
+    title: "Cursor Chats",
+    body,
+    activeNav: "index",
+    includeTools: opts.includeTools,
+  });
 }
 
 export function renderChatPage(opts: {
   chat: Chat;
   workspaceHash: string;
+  includeTools: boolean;
 }): string {
-  const { chat, workspaceHash } = opts;
+  const { chat, workspaceHash, includeTools } = opts;
   const created = chat.meta.createdAt
     ? new Date(chat.meta.createdAt).toISOString()
     : "(unknown)";
-  const exportUrl = `/api/chats/${encodeURIComponent(workspaceHash)}/${encodeURIComponent(chat.meta.agentId)}/export.md`;
+  const toolsSuffix = includeTools ? "?tools=1" : "";
+  const exportUrl = `/api/chats/${encodeURIComponent(workspaceHash)}/${encodeURIComponent(chat.meta.agentId)}/export.md${toolsSuffix}`;
 
   const messagesHtml = chat.messages
     .map((msg) => {
       const partsHtml = msg.parts.map((p) => renderPartHtml(p)).join("\n");
-      return `<article class="msg msg-${msg.role}">
+      const isToolsOnly = msg.parts.every(
+        (p) => p.type === "tool-call" || p.type === "tool-result",
+      );
+      const toolsOnlyClass = isToolsOnly ? " msg-tools-only" : "";
+      return `<article class="msg msg-${msg.role}${toolsOnlyClass}">
   <header><span class="role">${ROLE_LABELS[msg.role]}</span></header>
   <div class="body">${partsHtml}</div>
 </article>`;
@@ -158,8 +185,8 @@ export function renderChatPage(opts: {
     <dt>Messages</dt><dd>${chat.messages.length}</dd>
   </dl>
   <div class="actions">
-    <a class="btn" href="${escapeHtml(exportUrl)}">Export to Markdown</a>
-    <a class="btn" href="/">Back to list</a>
+    <a class="btn" href="${escapeHtml(exportUrl)}" data-export-link>Export to Markdown</a>
+    <a class="btn" href="/${toolsSuffix}" data-chat-link>Back to list</a>
   </div>
 </section>
 <section class="messages">
@@ -167,7 +194,11 @@ ${messagesHtml}
 </section>
 `;
 
-  return layout({ title: chat.title, body });
+  return layout({
+    title: chat.title,
+    body,
+    includeTools,
+  });
 }
 
 function renderPartHtml(part: ContentPart): string {

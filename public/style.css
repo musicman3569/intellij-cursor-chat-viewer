@@ -92,7 +92,29 @@ pre code {
 .topbar nav { display: flex; gap: 12px; flex: 1; }
 .topbar nav a { color: var(--text-muted); }
 .topbar nav a.active { color: var(--text); }
-.topbar .actions { display: flex; gap: 8px; }
+.topbar .actions { display: flex; gap: 12px; align-items: center; }
+.topbar .toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+.topbar .toggle input[type="checkbox"] {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.topbar .toggle:hover { color: var(--text); }
+
+body.tools-hidden .part.tool-call,
+body.tools-hidden .part.tool-result {
+  display: none;
+}
+body.tools-hidden .msg.msg-tools-only {
+  display: none;
+}
 
 main { padding: 20px; max-width: 1280px; margin: 0 auto; }
 
